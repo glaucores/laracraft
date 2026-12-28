@@ -204,6 +204,63 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
   </group>;
 }
 
+function Pig({ blocks }: { blocks: Block[] }) {
+  const pig = useRef<THREE.Group>(null);
+  const target = useRef(new THREE.Vector3(-3, 0.5, 1));
+  const wait = useRef(0);
+
+  useFrame((_, delta) => {
+    if (!pig.current) return;
+    const dt = Math.min(delta, 0.05);
+    const position = pig.current.position;
+    wait.current -= dt;
+
+    const dx = target.current.x - position.x;
+    const dz = target.current.z - position.z;
+    const distance = Math.hypot(dx, dz);
+
+    if (distance < 0.25 || (wait.current <= 0 && distance < 0.5)) {
+      if (wait.current <= 0) {
+        target.current.set(THREE.MathUtils.randFloat(-9, 9), 0.5, THREE.MathUtils.randFloat(-9, 9));
+        wait.current = THREE.MathUtils.randFloat(1.5, 3.5);
+      }
+    } else {
+      const direction = new THREE.Vector3(dx, 0, dz).normalize();
+      const nextX = THREE.MathUtils.clamp(position.x + direction.x * 1.25 * dt, -10, 10);
+      const nextZ = THREE.MathUtils.clamp(position.z + direction.z * 1.25 * dt, -10, 10);
+      const blocked = blocks.some((block) => {
+        if (block.position[1] <= 0) return false;
+        return Math.abs(nextX - block.position[0]) < 0.85 &&
+          Math.abs(nextZ - block.position[2]) < 0.85 &&
+          block.position[1] < 2;
+      });
+      if (blocked) {
+        target.current.set(THREE.MathUtils.randFloat(-9, 9), 0.5, THREE.MathUtils.randFloat(-9, 9));
+        wait.current = 0.5;
+      } else {
+        position.x = nextX;
+        position.z = nextZ;
+        pig.current.rotation.y = Math.atan2(direction.x, direction.z);
+      }
+    }
+  });
+
+  return <group ref={pig} position={[-3, 0.5, 1]}>
+    {/* Porquinho voxel cor-de-rosa */}
+    <mesh position={[0, 0.58, 0]} castShadow><boxGeometry args={[1.05, 0.72, 0.62]} /><meshStandardMaterial color="#f3a5b5" /></mesh>
+    <mesh position={[0, 0.66, -0.48]} castShadow><boxGeometry args={[0.62, 0.58, 0.42]} /><meshStandardMaterial color="#f5b2bf" /></mesh>
+    <mesh position={[0, 0.52, -0.72]} castShadow><boxGeometry args={[0.38, 0.25, 0.16]} /><meshStandardMaterial color="#e8879d" /></mesh>
+    <mesh position={[-0.2, 0.98, -0.57]} castShadow><boxGeometry args={[0.18, 0.28, 0.16]} /><meshStandardMaterial color="#e8879d" /></mesh>
+    <mesh position={[0.2, 0.98, -0.57]} castShadow><boxGeometry args={[0.18, 0.28, 0.16]} /><meshStandardMaterial color="#e8879d" /></mesh>
+    <mesh position={[-0.14, 0.73, -0.7]}><boxGeometry args={[0.07, 0.07, 0.04]} /><meshStandardMaterial color="#382b35" /></mesh>
+    <mesh position={[0.14, 0.73, -0.7]}><boxGeometry args={[0.07, 0.07, 0.04]} /><meshStandardMaterial color="#382b35" /></mesh>
+    {[-0.34, 0.34].map((x) => [-0.19, 0.19].map((z) =>
+      <mesh key={`${x}-${z}`} position={[x, 0.17, z]} castShadow><boxGeometry args={[0.2, 0.34, 0.2]} /><meshStandardMaterial color="#d98296" /></mesh>
+    ))}
+    <mesh position={[0, 0.57, 0.38]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.11, 0.035, 6, 10]} /><meshStandardMaterial color="#e8879d" /></mesh>
+  </group>;
+}
+
 function World({ blocks, setBlocks, selected, setRemoved, yaw, pitch }: {
   blocks: Block[]; setBlocks: Dispatch<SetStateAction<Block[]>>; selected: BlockType;
   setRemoved: Dispatch<SetStateAction<number>>; yaw: React.MutableRefObject<number>; pitch: React.MutableRefObject<number>;
@@ -232,6 +289,7 @@ function World({ blocks, setBlocks, selected, setRemoved, yaw, pitch }: {
     <hemisphereLight args={["#dff5ff", "#66824c", 0.8]} />
     {blocks.map((block) => <BlockMesh key={block.id} block={block} onHit={handleHit} />)}
     <Player yaw={yaw} pitch={pitch} blocks={blocks} />
+    <Pig blocks={blocks} />
   </>;
 }
 
