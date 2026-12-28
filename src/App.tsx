@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction, MutableRefObject, PointerEvent as ReactPointerEvent } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import type { ThreeEvent } from "@react-three/fiber";
@@ -42,7 +42,7 @@ function createWorld(): Block[] {
 }
 
 function BlockMesh({ block, onHit }: { block: Block; onHit: (event: ThreeEvent<PointerEvent>, block: Block) => void }) {
-  return <mesh position={block.position} castShadow receiveShadow onPointerDown={(event) => onHit(event, block)}>
+  return <mesh position={block.position} onPointerDown={(event) => onHit(event, block)}>
     <boxGeometry args={[1, 1, 1]} />
     <meshStandardMaterial color={blockInfo[block.type].color} roughness={1} />
   </mesh>;
@@ -54,6 +54,29 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
   const cameraTarget = useRef(new THREE.Vector3());
   const verticalVelocity = useRef(0);
   const grounded = useRef(false);
+  // Índice espacial: a física consulta apenas os blocos próximos da personagem.
+  const blockColumns = useMemo(() => {
+    const columns = new Map<string, Block[]>();
+    for (const block of blocks) {
+      const key = `${block.position[0]},${block.position[2]}`;
+      const column = columns.get(key) ?? [];
+      column.push(block);
+      columns.set(key, column);
+    }
+    return columns;
+  }, [blocks]);
+  const nearbyBlocks = (x: number, z: number) => {
+    const found: Block[] = [];
+    const cx = Math.floor(x);
+    const cz = Math.floor(z);
+    for (let bx = cx - 1; bx <= cx + 1; bx++) {
+      for (let bz = cz - 1; bz <= cz + 1; bz++) {
+        const column = blockColumns.get(`${bx},${bz}`);
+        if (column) found.push(...column);
+      }
+    }
+    return found;
+  };
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
@@ -86,7 +109,7 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
 
     const radius = 0.34;
     const height = 1.9;
-    const collidesSide = (x: number, z: number, feetY: number) => blocks.some((block) => {
+    const collidesSide = (x: number, z: number, feetY: number) => nearbyBlocks(x, z).some((block) => {
       const [bx, by, bz] = block.position;
       const overlapsVertically = feetY + height > by - 0.5 && feetY < by + 0.5;
       return overlapsVertically &&
@@ -115,7 +138,7 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
     let landingTop: number | null = null;
 
     if (verticalVelocity.current <= 0) {
-      for (const block of blocks) {
+      for (const block of nearbyBlocks(position.x, position.z)) {
         const [bx, by, bz] = block.position;
         const top = by + 0.5;
         const overlapsFootprint = Math.abs(position.x - bx) < radius + 0.5 &&
@@ -138,7 +161,7 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
     // Impede que a cabeça atravesse o fundo de blocos suspensos.
     if (verticalVelocity.current > 0) {
       const headY = position.y + height;
-      for (const block of blocks) {
+      for (const block of nearbyBlocks(position.x, position.z)) {
         const [bx, by, bz] = block.position;
         const underside = by - 0.5;
         const overlapsFootprint = Math.abs(position.x - bx) < radius + 0.5 &&
@@ -165,7 +188,7 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
 
   return <group ref={player} position={[0, 0.5, 5]}>
     {/* Avatar em estilo voxel: menina com cabelo castanho e roupa colorida. */}
-    <mesh position={[0, 1.55, 0]} castShadow><boxGeometry args={[0.68, 0.68, 0.68]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
+    <mesh position={[0, 1.55, 0]} ><boxGeometry args={[0.68, 0.68, 0.68]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
     <mesh position={[0, 1.91, 0]} castShadow><boxGeometry args={[0.74, 0.22, 0.76]} /><meshStandardMaterial color="#6b422d" /></mesh>
     <mesh position={[-0.31, 1.57, 0]} castShadow><boxGeometry args={[0.16, 0.62, 0.7]} /><meshStandardMaterial color="#6b422d" /></mesh>
     <mesh position={[0.31, 1.57, 0]} castShadow><boxGeometry args={[0.16, 0.62, 0.7]} /><meshStandardMaterial color="#6b422d" /></mesh>
@@ -205,7 +228,7 @@ function World({ blocks, setBlocks, selected, setRemoved, yaw, pitch }: {
   return <>
     <color attach="background" args={["#a9d8e8"]} />
     <ambientLight intensity={1.35} />
-    <directionalLight position={[8, 15, 6]} intensity={2.2} castShadow />
+    <directionalLight position={[8, 15, 6]} intensity={2.2} />
     <hemisphereLight args={["#dff5ff", "#66824c", 0.8]} />
     {blocks.map((block) => <BlockMesh key={block.id} block={block} onHit={handleHit} />)}
     <Player yaw={yaw} pitch={pitch} blocks={blocks} />
@@ -270,7 +293,7 @@ export default function App() {
         onPointerMove={onPointerMove}
         onPointerUp={() => setIsDragging(false)}
         onPointerCancel={() => setIsDragging(false)}>
-        <Canvas shadows camera={{ position: [0, 4, 11], fov: 65 }} gl={{ antialias: true }}>
+        <Canvas camera={{ position: [0, 4, 11], fov: 65 }} gl={{ antialias: false, powerPreference: "high-performance" }}>
           <World blocks={blocks} setBlocks={setBlocks} selected={selected} setRemoved={setRemoved} yaw={yaw} pitch={pitch} />
         </Canvas>
         <div className="crosshair">+</div>
