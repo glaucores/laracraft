@@ -54,8 +54,18 @@ function Player({ yaw, pitch }: { yaw: MutableRefObject<number>; pitch: React.Mu
   const cameraTarget = useRef(new THREE.Vector3());
 
   useEffect(() => {
-    const down = (event: KeyboardEvent) => { keys.current[event.code] = true; };
-    const up = (event: KeyboardEvent) => { keys.current[event.code] = false; };
+    const down = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      keys.current[event.code] = true;
+      keys.current[key] = true;
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+        event.preventDefault();
+      }
+    };
+    const up = (event: KeyboardEvent) => {
+      keys.current[event.code] = false;
+      keys.current[event.key.toLowerCase()] = false;
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
@@ -63,8 +73,8 @@ function Player({ yaw, pitch }: { yaw: MutableRefObject<number>; pitch: React.Mu
 
   useFrame(({ camera }, delta) => {
     if (!player.current) return;
-    const forwardInput = Number(keys.current.KeyW || keys.current.ArrowUp) - Number(keys.current.KeyS || keys.current.ArrowDown);
-    const sideInput = Number(keys.current.KeyD || keys.current.ArrowRight) - Number(keys.current.KeyA || keys.current.ArrowLeft);
+    const forwardInput = Number(keys.current.KeyW || keys.current.w || keys.current.ArrowUp || keys.current.arrowup) - Number(keys.current.KeyS || keys.current.s || keys.current.ArrowDown || keys.current.arrowdown);
+    const sideInput = Number(keys.current.KeyD || keys.current.d || keys.current.ArrowRight || keys.current.arrowright) - Number(keys.current.KeyA || keys.current.a || keys.current.ArrowLeft || keys.current.arrowleft);
     const forward = new THREE.Vector3(-Math.sin(yaw.current), 0, -Math.cos(yaw.current));
     const right = new THREE.Vector3(Math.cos(yaw.current), 0, -Math.sin(yaw.current));
     const move = forward.multiplyScalar(forwardInput).add(right.multiplyScalar(sideInput));
