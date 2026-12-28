@@ -52,12 +52,15 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
   const player = useRef<THREE.Group>(null);
   const keys = useRef<Record<string, boolean>>({});
   const cameraTarget = useRef(new THREE.Vector3());
+  const verticalVelocity = useRef(0);
+  const grounded = useRef(false);
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
       keys.current[event.code] = true;
       keys.current[key] = true;
+      if (key === " " || event.code === "Space") event.preventDefault();
       if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
         event.preventDefault();
       }
@@ -73,63 +76,108 @@ function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: 
 
   useFrame(({ camera }, delta) => {
     if (!player.current) return;
+    const dt = Math.min(delta, 0.05);
+    const position = player.current.position;
     const forwardInput = Number(keys.current.KeyW || keys.current.w || keys.current.ArrowUp || keys.current.arrowup) - Number(keys.current.KeyS || keys.current.s || keys.current.ArrowDown || keys.current.arrowdown);
     const sideInput = Number(keys.current.KeyD || keys.current.d || keys.current.ArrowRight || keys.current.arrowright) - Number(keys.current.KeyA || keys.current.a || keys.current.ArrowLeft || keys.current.arrowleft);
     const forward = new THREE.Vector3(-Math.sin(yaw.current), 0, -Math.cos(yaw.current));
     const right = new THREE.Vector3(Math.cos(yaw.current), 0, -Math.sin(yaw.current));
     const move = forward.multiplyScalar(forwardInput).add(right.multiplyScalar(sideInput));
+
+    const radius = 0.34;
+    const height = 1.9;
+    const collidesSide = (x: number, z: number, feetY: number) => blocks.some((block) => {
+      const [bx, by, bz] = block.position;
+      const overlapsVertically = feetY + height > by - 0.5 && feetY < by + 0.5;
+      return overlapsVertically &&
+        Math.abs(x - bx) < radius + 0.5 &&
+        Math.abs(z - bz) < radius + 0.5;
+    });
+
     if (move.lengthSq() > 0) {
       move.normalize();
-      const step = 5 * Math.min(delta, 0.05);
-      const radius = 0.34;
-      const playerBottom = player.current.position.y + 0.02;
-      const playerTop = player.current.position.y + 1.85;
-
-      // Verifica colisão com blocos elevados (árvores e construções).
-      // O piso na altura zero fica livre para o personagem caminhar.
-      const collides = (x: number, z: number) => blocks.some((block) => {
-        if (block.position[1] <= 0) return false;
-        const [bx, by, bz] = block.position;
-        const blockBottom = by - 0.5;
-        const blockTop = by + 0.5;
-        const overlapsVertically = playerTop > blockBottom && playerBottom < blockTop;
-        return overlapsVertically &&
-          Math.abs(x - bx) < radius + 0.5 &&
-          Math.abs(z - bz) < radius + 0.5;
-      });
-
-      const nextX = THREE.MathUtils.clamp(player.current.position.x + move.x * step, -10, 10);
-      if (!collides(nextX, player.current.position.z)) {
-        player.current.position.x = nextX;
-      }
-
-      const nextZ = THREE.MathUtils.clamp(player.current.position.z + move.z * step, -10, 10);
-      if (!collides(player.current.position.x, nextZ)) {
-        player.current.position.z = nextZ;
-      }
-
+      const step = 5 * dt;
+      const nextX = THREE.MathUtils.clamp(position.x + move.x * step, -10, 10);
+      if (!collidesSide(nextX, position.z, position.y)) position.x = nextX;
+      const nextZ = THREE.MathUtils.clamp(position.z + move.z * step, -10, 10);
+      if (!collidesSide(position.x, nextZ, position.y)) position.z = nextZ;
       player.current.rotation.y = Math.atan2(-move.x, -move.z);
+    }
+
+    // Saltar apenas quando os pés estão apoiados num bloco.
+    if ((keys.current.Space || keys.current[" "]) && grounded.current) {
+      verticalVelocity.current = 7.2;
+      grounded.current = false;
+    }
+
+    verticalVelocity.current -= 20 * dt;
+    const nextY = position.y + verticalVelocity.current * dt;
+    let landingTop: number | null = null;
+
+    if (verticalVelocity.current <= 0) {
+      for (const block of blocks) {
+        const [bx, by, bz] = block.position;
+        const top = by + 0.5;
+        const overlapsFootprint = Math.abs(position.x - bx) < radius + 0.5 &&
+          Math.abs(position.z - bz) < radius + 0.5;
+        if (overlapsFootprint && position.y >= top - 0.12 && nextY <= top) {
+          if (landingTop === null || top > landingTop) landingTop = top;
+        }
+      }
+    }
+
+    if (landingTop !== null) {
+      position.y = landingTop;
+      verticalVelocity.current = 0;
+      grounded.current = true;
+    } else {
+      position.y = Math.max(-8, nextY);
+      grounded.current = false;
+    }
+
+    // Impede que a cabeça atravesse o fundo de blocos suspensos.
+    if (verticalVelocity.current > 0) {
+      const headY = position.y + height;
+      for (const block of blocks) {
+        const [bx, by, bz] = block.position;
+        const underside = by - 0.5;
+        const overlapsFootprint = Math.abs(position.x - bx) < radius + 0.5 &&
+          Math.abs(position.z - bz) < radius + 0.5;
+        if (overlapsFootprint && headY >= underside && position.y < underside) {
+          position.y = underside - height;
+          verticalVelocity.current = 0;
+          break;
+        }
+      }
     }
 
     const distance = 6.5;
     const horizontal = Math.cos(pitch.current) * distance;
     const desired = new THREE.Vector3(
-      player.current.position.x + Math.sin(yaw.current) * horizontal,
-      player.current.position.y + 2.5 + Math.sin(pitch.current) * distance,
-      player.current.position.z + Math.cos(yaw.current) * horizontal,
+      position.x + Math.sin(yaw.current) * horizontal,
+      position.y + 2.5 + Math.sin(pitch.current) * distance,
+      position.z + Math.cos(yaw.current) * horizontal,
     );
-    camera.position.lerp(desired, 1 - Math.exp(-7 * delta));
-    cameraTarget.current.set(player.current.position.x, player.current.position.y + 1.1, player.current.position.z);
+    camera.position.lerp(desired, 1 - Math.exp(-7 * dt));
+    cameraTarget.current.set(position.x, position.y + 1.1, position.z);
     camera.lookAt(cameraTarget.current);
   });
 
-  return <group ref={player} position={[0, 0.02, 5]}>
-    <mesh position={[0, 1.55, 0]} castShadow><boxGeometry args={[0.72, 0.72, 0.72]} /><meshStandardMaterial color="#f0c49b" /></mesh>
-    <mesh position={[0, 1.08, 0]} castShadow><boxGeometry args={[0.82, 0.72, 0.48]} /><meshStandardMaterial color="#e87955" /></mesh>
-    <mesh position={[-0.22, 0.42, 0]} castShadow><boxGeometry args={[0.25, 0.55, 0.28]} /><meshStandardMaterial color="#536fbd" /></mesh>
-    <mesh position={[0.22, 0.42, 0]} castShadow><boxGeometry args={[0.25, 0.55, 0.28]} /><meshStandardMaterial color="#536fbd" /></mesh>
-    <mesh position={[-0.52, 1.1, 0]} castShadow><boxGeometry args={[0.22, 0.62, 0.25]} /><meshStandardMaterial color="#f0c49b" /></mesh>
-    <mesh position={[0.52, 1.1, 0]} castShadow><boxGeometry args={[0.22, 0.62, 0.25]} /><meshStandardMaterial color="#f0c49b" /></mesh>
+  return <group ref={player} position={[0, 0.5, 5]}>
+    {/* Avatar em estilo voxel: menina com cabelo castanho e roupa colorida. */}
+    <mesh position={[0, 1.55, 0]} castShadow><boxGeometry args={[0.68, 0.68, 0.68]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
+    <mesh position={[0, 1.91, 0]} castShadow><boxGeometry args={[0.74, 0.22, 0.76]} /><meshStandardMaterial color="#6b422d" /></mesh>
+    <mesh position={[-0.31, 1.57, 0]} castShadow><boxGeometry args={[0.16, 0.62, 0.7]} /><meshStandardMaterial color="#6b422d" /></mesh>
+    <mesh position={[0.31, 1.57, 0]} castShadow><boxGeometry args={[0.16, 0.62, 0.7]} /><meshStandardMaterial color="#6b422d" /></mesh>
+    <mesh position={[0, 1.22, 0]} castShadow><boxGeometry args={[0.82, 0.68, 0.48]} /><meshStandardMaterial color="#ed83b5" /></mesh>
+    <mesh position={[0, 0.78, 0]} castShadow><boxGeometry args={[0.88, 0.28, 0.55]} /><meshStandardMaterial color="#8c68c7" /></mesh>
+    <mesh position={[-0.22, 0.34, 0]} castShadow><boxGeometry args={[0.25, 0.58, 0.28]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
+    <mesh position={[0.22, 0.34, 0]} castShadow><boxGeometry args={[0.25, 0.58, 0.28]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
+    <mesh position={[-0.22, 0.12, 0]} castShadow><boxGeometry args={[0.27, 0.22, 0.3]} /><meshStandardMaterial color="#6b75bb" /></mesh>
+    <mesh position={[0.22, 0.12, 0]} castShadow><boxGeometry args={[0.27, 0.22, 0.3]} /><meshStandardMaterial color="#6b75bb" /></mesh>
+    <mesh position={[-0.51, 1.22, 0]} castShadow><boxGeometry args={[0.2, 0.62, 0.25]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
+    <mesh position={[0.51, 1.22, 0]} castShadow><boxGeometry args={[0.2, 0.62, 0.25]} /><meshStandardMaterial color="#f2c6a5" /></mesh>
+    <mesh position={[-0.38, 2.02, 0.18]} castShadow><boxGeometry args={[0.22, 0.18, 0.2]} /><meshStandardMaterial color="#ed83b5" /></mesh>
   </group>;
 }
 
@@ -226,15 +274,15 @@ export default function App() {
         <div className="crosshair">+</div>
         <div className="game-hud">
           <div className="hud-top-left"><span className="hud-pill"><Heart size={13} fill="currentColor" /> Modo criativo</span><span className="hud-pill">🌤️ Dia de sol</span></div>
-          <div className="hud-top-right"><span className="hud-pill">WASD mover</span><span className="hud-pill">Arrastar rato: olhar</span></div>
+          <div className="hud-top-right"><span className="hud-pill">WASD mover · Espaço saltar</span><span className="hud-pill">Arrastar rato: olhar</span></div>
           <div className="in-game-panel block-menu">
             <div className="in-game-panel-title"><div><small>MOCHILA</small><strong>Blocos disponíveis</strong></div><button aria-label="Fechar menu de blocos" onClick={() => setShowBlockMenu(false)}><X size={15} /></button></div>
             {showBlockMenu ? <div className="hud-inventory">{inventory.map((item) => <button key={item.type} className={selected === item.type ? "hud-block selected" : "hud-block"} onClick={() => setSelected(item.type)} title={blockInfo[item.type].description}><span style={{ background: blockInfo[item.type].color }} />{blockInfo[item.type].label}<kbd>{item.key}</kbd></button>)}</div> : <button className="reopen-menu" onClick={() => setShowBlockMenu(true)}>🎒 Abrir mochila (B)</button>}
             {showBlockMenu && <div className="selected-block-info"><span>{blockInfo[selected].emoji}</span><p><strong>{blockInfo[selected].label}</strong>{blockInfo[selected].description}</p></div>}
           </div>
-          <div className="in-game-panel controls-hud"><strong><MousePointer2 size={14} /> Como jogar</strong><span><kbd>W A S D</kbd> Mover</span><span><kbd>Arrastar</kbd> Olhar à volta</span><span><kbd>Esquerdo</kbd> Partir bloco</span><span><kbd>Direito</kbd> Colocar bloco</span></div>
+          <div className="in-game-panel controls-hud"><strong><MousePointer2 size={14} /> Como jogar</strong><span><kbd>W A S D</kbd> Mover</span><span><kbd>Espaço</kbd> Saltar</span><span><kbd>Arrastar</kbd> Olhar à volta</span><span><kbd>Esquerdo</kbd> Partir bloco</span><span><kbd>Direito</kbd> Colocar bloco</span></div>
         </div>
-        {showWelcome && <div className="welcome-overlay"><div className="overlay-card"><div className="overlay-icon"><Sparkles size={25} /></div><h2>Olá, Lara! O teu mundo está pronto!</h2><p>Agora podes explorar em terceira pessoa. Usa W A S D para andar e arrasta o rato para olhar à tua volta.</p><button onClick={() => setShowWelcome(false)}>Vamos jogar!</button><small>Não há monstros nem perigos. Diverte-te a construir!</small></div></div>}
+        {showWelcome && <div className="welcome-overlay"><div className="overlay-card"><div className="overlay-icon"><Sparkles size={25} /></div><h2>Olá, Lara! O teu mundo está pronto!</h2><p>Agora podes explorar em terceira pessoa. Usa W A S D para andar, Espaço para saltar e arrasta o rato para olhar à tua volta.</p><button onClick={() => setShowWelcome(false)}>Vamos jogar!</button><small>Não há monstros nem perigos. Diverte-te a construir!</small></div></div>}
       </div>
       <div className="game-footer"><span><Heart size={14} fill="currentColor" /> Sem monstros. Só diversão.</span><span>Personagem em terceira pessoa</span></div>
     </section>
