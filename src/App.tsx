@@ -188,6 +188,8 @@ function World({ blocks, setBlocks, selected, setRemoved, yaw, pitch }: {
   const handleHit = (event: ThreeEvent<PointerEvent>, block: Block) => {
     event.stopPropagation();
     if (event.button === 0) {
+      // O piso original de relva é a base permanente do mundo.
+      if (block.id.startsWith("grass-")) return;
       setBlocks((current) => current.filter((item) => item.id !== block.id));
       setRemoved((count) => count + 1);
     } else if (event.button === 2 && event.face) {
