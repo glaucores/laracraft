@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Canvas, ThreeEvent, useFrame } from "@react-three/fiber";
 import { Sky, PointerLockControls } from "@react-three/drei";
 import * as THREE from "three";
@@ -52,11 +52,11 @@ function BlockMesh({ block, onHit }: { block: Block; onHit: (event: ThreeEvent<P
   );
 }
 
-function Player({ onReady }: { onReady: (camera: THREE.Camera) => void }) {
+function Player() {
   const velocity = useRef(new THREE.Vector3());
   const direction = useRef(new THREE.Vector3());
   const keys = useRef<Record<string, boolean>>({});
-  const [cameraReady, setCameraReady] = useState(false);
+  const initialized = useRef(false);
 
   useFrame(({ camera }, delta) => {
     if (!cameraReady) {
@@ -102,7 +102,7 @@ function World({ blocks, setBlocks, selected, setCount }: {
   blocks: Block[];
   setBlocks: React.Dispatch<React.SetStateAction<Block[]>>;
   selected: BlockType;
-  setCount: (count: number) => void;
+  setCount: React.Dispatch<React.SetStateAction<number>>;
 }) {
   const handleHit = (event: ThreeEvent<PointerEvent>, block: Block) => {
     event.stopPropagation();
@@ -128,7 +128,7 @@ function World({ blocks, setBlocks, selected, setCount }: {
       <directionalLight position={[8, 14, 6]} intensity={2.2} castShadow shadow-mapSize={[1024, 1024]} />
       <Sky sunPosition={[80, 30, 60]} />
       {blocks.map((block) => <BlockMesh key={block.id} block={block} onHit={handleHit} />)}
-      <Player onReady={() => undefined} />
+      <Player />
     </>
   );
 }
