@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, SetStateAction, MutableRefObject, PointerEvent as ReactPointerEvent } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import type { ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
@@ -48,7 +48,7 @@ function BlockMesh({ block, onHit }: { block: Block; onHit: (event: ThreeEvent<P
   </mesh>;
 }
 
-function Player({ yaw, pitch }: { yaw: React.MutableRefObject<number>; pitch: React.MutableRefObject<number> }) {
+function Player({ yaw, pitch }: { yaw: MutableRefObject<number>; pitch: React.MutableRefObject<number> }) {
   const player = useRef<THREE.Group>(null);
   const keys = useRef<Record<string, boolean>>({});
   const cameraTarget = useRef(new THREE.Vector3());
@@ -148,7 +148,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (showWelcome || (event.target as HTMLElement).closest(".in-game-panel,button")) return;
     setIsDragging(true);
     lastPointer.current = { x: event.clientX, y: event.clientY };
