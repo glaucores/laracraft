@@ -48,7 +48,7 @@ function BlockMesh({ block, onHit }: { block: Block; onHit: (event: ThreeEvent<P
   </mesh>;
 }
 
-function Player({ yaw, pitch }: { yaw: MutableRefObject<number>; pitch: React.MutableRefObject<number> }) {
+function Player({ yaw, pitch, blocks }: { yaw: MutableRefObject<number>; pitch: React.MutableRefObject<number>; blocks: Block[] }) {
   const player = useRef<THREE.Group>(null);
   const keys = useRef<Record<string, boolean>>({});
   const cameraTarget = useRef(new THREE.Vector3());
@@ -80,11 +80,36 @@ function Player({ yaw, pitch }: { yaw: MutableRefObject<number>; pitch: React.Mu
     const move = forward.multiplyScalar(forwardInput).add(right.multiplyScalar(sideInput));
     if (move.lengthSq() > 0) {
       move.normalize();
-      player.current.position.addScaledVector(move, 5 * Math.min(delta, 0.05));
+      const step = 5 * Math.min(delta, 0.05);
+      const radius = 0.34;
+      const playerBottom = player.current.position.y + 0.02;
+      const playerTop = player.current.position.y + 1.85;
+
+      // Verifica colisão com blocos elevados (árvores e construções).
+      // O piso na altura zero fica livre para o personagem caminhar.
+      const collides = (x: number, z: number) => blocks.some((block) => {
+        if (block.position[1] <= 0) return false;
+        const [bx, by, bz] = block.position;
+        const blockBottom = by - 0.5;
+        const blockTop = by + 0.5;
+        const overlapsVertically = playerTop > blockBottom && playerBottom < blockTop;
+        return overlapsVertically &&
+          Math.abs(x - bx) < radius + 0.5 &&
+          Math.abs(z - bz) < radius + 0.5;
+      });
+
+      const nextX = THREE.MathUtils.clamp(player.current.position.x + move.x * step, -10, 10);
+      if (!collides(nextX, player.current.position.z)) {
+        player.current.position.x = nextX;
+      }
+
+      const nextZ = THREE.MathUtils.clamp(player.current.position.z + move.z * step, -10, 10);
+      if (!collides(player.current.position.x, nextZ)) {
+        player.current.position.z = nextZ;
+      }
+
       player.current.rotation.y = Math.atan2(-move.x, -move.z);
     }
-    player.current.position.x = THREE.MathUtils.clamp(player.current.position.x, -10, 10);
-    player.current.position.z = THREE.MathUtils.clamp(player.current.position.z, -10, 10);
 
     const distance = 6.5;
     const horizontal = Math.cos(pitch.current) * distance;
@@ -133,7 +158,7 @@ function World({ blocks, setBlocks, selected, setRemoved, yaw, pitch }: {
     <directionalLight position={[8, 15, 6]} intensity={2.2} castShadow />
     <hemisphereLight args={["#dff5ff", "#66824c", 0.8]} />
     {blocks.map((block) => <BlockMesh key={block.id} block={block} onHit={handleHit} />)}
-    <Player yaw={yaw} pitch={pitch} />
+    <Player yaw={yaw} pitch={pitch} blocks={blocks} />
   </>;
 }
 
